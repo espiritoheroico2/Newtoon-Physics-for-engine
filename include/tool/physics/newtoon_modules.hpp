@@ -7,7 +7,7 @@
 #include <cmath>
 #include <vector>
 
-namespace Newtoon::Core {
+namespace Newtoon {
 
 // Ponto de osso no solver Verlet: posicao atual, anterior, massa e influencia do vento.
 struct DynamicBone { Vec3 position, previousPosition; float mass = 1.f, windInfluence = 0.f; };
@@ -188,4 +188,4 @@ class XPBDClothAndHairSolver {
   }
 };
 
-} // namespace Newtoon::Core
+} // namespace Newtoon

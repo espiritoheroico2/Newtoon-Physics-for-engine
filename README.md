@@ -1,62 +1,83 @@
-# Newtoon Physics Engine 🍎
+# Newtoon Physics
 
-Newtoon Physics é uma biblioteca de física 2D e 3D focada em alta performance, construída estritamente com princípios de **Data-Oriented Design (DOD)** e pronta para integração em arquiteturas **Entity Component System (ECS)**.
+Biblioteca de física 2D e 3D somente com cabeçalhos (C++17), sem dependência de engine, de API gráfica ou de bibliotecas externas. O paralelismo é injetado pelo usuário.
 
-## Características
-* **Memória Contígua:** Sem ponteiros soltos, virtualização ou `std::shared_ptr` no loop de simulação.
-* **Dual API (2D e 3D):** Subsistemas separados. O 2D usa matrizes matemáticas puramente bidimensionais para máxima performance.
-* **Multi-Threaded:** `PhysicsWorld` usa um pool de threads persistente (`JobPool`); o mundo 2D usa o `JobSystem` oficial (`std::async`).
-* **Pronto para Renderização:** Expõe a `BVH` internamente para que a sua engine gráfica possa usar os mesmos dados espaciais para Raytracing e Culling de Luzes, poupando memória da GPU.
-* **Módulos Avançados:** Suporte a Ragdoll, Veículos (Raycast Suspension), CCD (Continuous Collision Detection) e Verlet Integration (Ossos/Tecidos dinâmicos).
+## Recursos
 
----
+- **Corpos rígidos 3D e 2D:** caixas, esferas, cilindros e cascos convexos (`ConvexHull`, com cache e níveis de detalhe).
+- **Detecção de colisão:** BVH de 4 filhos por nó (`BVH4`, com SSE2 e fallback escalar), consultas de área e raios com filtro (`RaycastFilter`).
+- **Solver:** juntas, contatos com material (`PhysicsMaterial`), warm starting, ilhas e estado de repouso (sleep).
+- **Solvers especializados:** XPBD para tecido e cabelo (`XPBDClothAndHairSolver`), ragdoll (`RagdollController`), veículos com rodas (`VehicleSolver`, `WheelCollider`), física esquelética (`SkeletalPhysicsSolver`) e ossos dinâmicos (`DynamicBone`).
+- **Simulação por nível de detalhe:** `SimulationLodConfig` e `ColliderLodConfig` reduzem o custo de corpos distantes ou lentos.
+- **Eventos:** `CollisionEvent` e `CollisionEvent2D` por fila circular (`EventRingBuffer`).
+- **Paralelismo:** `JobSystem` com `ConstraintColorGraph` (coloração de restrições para o solver rodar em paralelo sem conflito de escrita). O executor é trocado com `SetParallelBackend`; sem executor instalado tudo roda em série e continua correto.
 
-## 🛠️ Como Integrar na sua Game Engine
-
-### 1. Atualizando o Loop Principal (C++ Backend)
-
-A sua Engine deve ser a "dona" dos arrays de componentes. A Newtoon apenas processa os dados.
+## Uso mínimo
 
 ```cpp
-#include "Newtoon.h"
+#include "tool/physics/newtoon.hpp"
+using namespace Newtoon;
 
-Newtoon::PhysicsWorld physics3D;          // 3D: colisao SAT (caixa/esfera), solver com atrito, sono, CCD, gatilhos
-Newtoon::PhysicsWorld2D physics2D;        // 2D: integracao simples
+// Opcional: usar o pool de threads do seu programa (o contrato está em newtoon_jobs.hpp).
+// SetParallelBackend({&MeuForBlocks, &MeusWorkers, meuEstado});
 
-void EngineUpdate(float dt) {
-    // 1. A engine e dona dos arrays; a Newtoon so processa (passo fixo; o dt variavel e acumulado)
-    physics3D.Simulate(myECS.transforms, myECS.rigidbodies, myECS.colliders, dt);
+std::vector<Transform> tf(2);
+std::vector<Rigidbody> rb(2);
+std::vector<Collider> col(2);
 
-    // 2. Eventos de colisao (Enter / Stay / Exit) para sons e dano
-    for (auto& event : physics3D.GetCollisionEvents()) {
-        if (event.type == Newtoon::CollisionType::Enter) AudioEngine::Play("hit.wav");
-    }
-    physics3D.ClearEvents();
+tf[0].position = {0.f, 0.f, 0.f};          // chão estático
+col[0].type = ShapeType::Box;
+col[0].extents = {50.f, 0.5f, 50.f};
+rb[0].SetMass(0.f);
 
-    // 3. Gizmos de depuracao (opcional)
-    for (auto& l : Newtoon::DebugVisualNewtoon::Get().GetLinesToRender()) MyRenderer::DrawLine(l.start, l.end, l.color);
-    Newtoon::DebugVisualNewtoon::Get().Clear();
-}
+tf[1].position = {0.f, 5.f, 0.f};          // caixa dinâmica
+col[1].type = ShapeType::Box;
+col[1].extents = {0.5f, 0.5f, 0.5f};
+SetMassFromShape(rb[1], col[1], 1.f);
+
+PhysicsWorld world;
+for (int i = 0; i < 600; ++i) world.Simulate(tf, rb, col, 1.f / 60.f);
+// tf[1].position.y agora está em repouso sobre o chão.
 ```
 
----
+## Paralelismo
 
-## Documentação Completa
+```cpp
+struct ParallelBackend {
+  void (*forBlocks)(void* state, size_t n, size_t grain, void (*body)(void*, size_t, size_t), void* ctx);
+  size_t (*workers)(void* state);
+  void* state;
+};
+Newtoon::SetParallelBackend({&MeuForBlocks, &MeusWorkers, meuEstado});
+```
 
-Consulte o **[Guia Completo de Implementação e Uso (`Newtoon::Core`)](docs/GUIA_NEWTOON_CORE.md)** para regras de integração, exemplos 3D/2D/XPBD, interpolação, configuração para escala massiva e telemetria.
+`forBlocks` executa `body(ctx, b, e)` em blocos disjuntos de `[0, n)`, com blocos de tamanho ao menos `grain`, e propaga exceções para quem chamou. A engine ToolEngine instala o próprio pool persistente (`engine/physics/src/newtoon_engine.cpp`).
 
-## Testes
+## Imagens
 
-### Via CMake + CTest (Recomendado)
+A biblioteca não tem renderizador e não gera imagens. Para ver a física rodando, use o modo Play do editor da ToolEngine. Testes e benchmarks da engine ficam em `tests/` e `tests/physics_boxes_bench.cpp` do repositório principal.
 
-```powershell
-cmake -S . -B build
+## Build e testes
+
+```
+cmake -S third_party/Newtoon -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release
-ctest --test-dir build -C Release --output-on-failure
+ctest --test-dir build --output-on-failure
 ```
 
-Teste de fumaça legado sem framework (so `g++`):
+`newtoon_standalone_tests` cobre a cobertura exata de `[0, n)` com executores serial e dividido, a rejeição de `grain = 0` e uma caixa caindo sobre o chão. Os testes de determinismo multi-thread, de pool e de regressão de física continuam na engine (`tool_physics_tests`, 65 testes).
+
+## Estrutura
 
 ```
-g++ -std=c++20 -O1 -pthread -Iinclude tests/smoke_newtoon.cpp -o smoke && ./smoke
+third_party/Newtoon/
+├── CMakeLists.txt          # alvo INTERFACE Newtoon::Newtoon (C++17)
+├── include/tool/physics/   # newtoon.hpp (cabeçalho único) e os módulos
+└── tests/                  # testes independentes da engine
 ```
+
+## Licença
+
+Os cabeçalhos declaram licença MIT (© 2026 João Vitor Dias da Silva). Ainda falta um arquivo `LICENSE` nesta pasta.
+
+Nota: ao atingir `maxStepsPerFrame` ou `stepBudgetMs`, `Simulate` descarta so os passos inteiros atrasados e mantem a fracao do acumulador (`Alpha()` nao zera). `lastStepCount()` informa os passos do ultimo quadro.

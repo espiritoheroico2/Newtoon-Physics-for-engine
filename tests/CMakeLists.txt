@@ -1,0 +1,3 @@
+add_executable(newtoon_standalone_tests standalone_tests.cpp)
+target_link_libraries(newtoon_standalone_tests PRIVATE Newtoon::Newtoon)
+add_test(NAME newtoon_standalone_tests COMMAND newtoon_standalone_tests)
